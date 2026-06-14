@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vernier Balloon Duel - พร้อมปุ่มรีเซ็ตเริ่มใหม่</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+
+    <style>
+        :root {
+            --red-balloon: #ef5350;
+            --black-balloon: #212121;
+            --gold: #ffd700;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Arial', sans-serif;
+            background: #111116;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-x: hidden;
+        }
+
+        #loading-screen {
+            position: fixed;
+            top:0; left:0; width:100vw; height:100vh;
+            background: linear-gradient(135deg, #1f4068 0%, #162447 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        .start-btn {
+            background: #e91e63;
+            color: white;
+            font-size: 2rem;
+            padding: 15px 50px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+            font-weight: bold;
+            transition: 0.2s;
+        }
+        .start-btn:hover { transform: scale(1.05); }
+
+        /* ปุ่มรีเซ็ตคะแนนเกมใหม่ */
+        .reset-btn {
+            background: #ff9800;
+            color: white;
+            font-size: 1.1rem;
+            padding: 10px 25px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: 0.2s;
+        }
+        .reset-btn:hover { background: #e65100; transform: translateY(-2px); }
+
+        #game-layout {
+            display: none;
+            width: 95%;
+            max-width: 1400px;
+            padding: 15px;
+            box-sizing: border-box;
+        }
+
+        /* ส่วนหัวแถบ Header ด้านบน */
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #333;
+            padding-bottom: 10px;
+        }
+
+        /* สนามรบลูกโป่ง */
+        #battlefield {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 120px;
+            background: #222230;
+            border: 3px solid #444;
+            border-radius: 20px;
+            position: relative;
+            margin-bottom: 20px;
+            padding: 0 25px;
+        }
+
+        #balloon-track {
+            position: relative;
+            flex-grow: 1;
+            height: 100%;
+            margin: 0 30px;
+        }
+
+        .balloon {
+            position: absolute;
+            top: 55%;
+            transform: translateY(-50%);
+            transition: left 0.4s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .balloon::after {
+            content: "🎈";
+            font-size: 3.5rem;
+            display: block;
+        }
+        #balloon-red::after { filter: hue-rotate(0deg); }
+        #balloon-black::after { filter: grayscale(100%) brightness(30%); }
+
+        .team-tag {
+            position: absolute;
+            top: -40px;
+            white-space: nowrap;
+            background: rgba(0, 0, 0, 0.75);
+            padding: 4px 12px;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border: 2px solid #fff;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+        }
+        #balloon-red .team-tag { border-color: var(--red-balloon); color: #ff8a80; }
+        #balloon-black .team-tag { border-color: #90a4ae; color: #eceff1; }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            width: 100%;
+        }
+
+        .panel-box {
+            background: #1f1f2e;
+            border-radius: 16px;
+            padding: 20px;
+            border: 2px solid #333;
+        }
+
+        .panel-box h3 {
+            font-size: 1.5rem;
+            margin: 0 0 15px 0;
+            text-align: center;
+        }
+
+        #vernier-canvas {
+            width: 100%;
+            background: #fff;
+            border-radius: 12px;
+        }
+
+        #camera-container {
+            position: relative;
+            width: 100%;
+            height: 450px;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        video { display: none; }
+        
+        #interactive-canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+        }
+
+        #feedback-bar {
+            text-align: center;
+            font-size: 2rem;
+            font-weight: bold;
+            margin: 20px 0;
+            min-height: 45px;
+            color: var(--gold);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen">
+        <h1 style="color: var(--gold); font-size: 3rem; margin-bottom: 10px;">📐 Vernier Balloon Duel 🎈</h1>
+        <p style="color: #ccc; font-size: 1.3rem; margin-bottom: 30px;">ยกมือค้างไว้เพื่อล็อกเป้าหมายคำตอบ ดันลูกโป่งพร้อมชื่อทีมเข้าหาเส้นชัย!</p>
+        <div id="status-text" style="font-size: 1.5rem; margin-bottom: 30px; color: #4caf50;">กำลังบูสต์ระบบสปีดความเร็วสูง...</div>
+        <button id="start-btn" class="start-btn" onclick="setupCameraAndAI()">เปิดสนามประลองของสองทีม 🚀</button>
+    </div>
+
+    <div id="game-layout">
+        <div class="game-header">
+            <h1 style="margin:0; color:var(--gold); font-size: 2.2rem;">🎈 ศึกชาร์จพลังอ่านเวอร์เนียร์ทลายเข็มหมุด 📌</h1>
+            <button class="reset-btn" onclick="resetEntireGame()">🔄 เริ่มเกมใหม่ทั้งหมด</button>
+        </div>
+
+        <div id="battlefield">
+            <div style="font-size: 2.5rem;">📌</div>
+            <div id="balloon-track">
+                <div id="balloon-red" class="balloon" style="left: 15%;">
+                    <div class="team-tag" id="tag-red">🔴 ทีมสีแดง: 0 คะแนน</div>
+                </div>
+                <div id="balloon-black" class="balloon" style="left: 85%;">
+                    <div class="team-tag" id="tag-black">⚫ ทีมสีดำ: 0 คะแนน</div>
+                </div>
+            </div>
+            <div style="font-size: 2.5rem;">📌</div>
+        </div>
+
+        <div class="main-grid">
+            <div class="panel-box">
+                <h3>📏 หน้าจอแสดงผลสเกลเวอร์เนียร์คาลิปเปอร์</h3>
+                <canvas id="vernier-canvas" width="650" height="420"></canvas>
+            </div>
+
+            <div class="panel-box">
+                <h3>🎥 ยกมือแช่ไว้ที่ช่องคำตอบเพื่อยืนยัน ( Hold to Lock ✊ )</h3>
+                <div id="camera-container">
+                    <video id="webcam" autoplay playsinline></video>
+                    <canvas id="interactive-canvas"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div id="feedback-bar">ยกมือขึ้นมาในสนามกล้องเพื่อเริ่มทำการคัดเลือกคำตอบ</div>
+    </div>
+
+    <script>
+        let detector, video, vCanvas, vCtx, iCanvas, iCtx;
+        let gameActive = false;
+        let currentAnswer = 0;
+        let options = { choiceA: 0, choiceB: 0, correct: 'A' };
+        
+        let redPos = 15;
+        let blackPos = 85;
+        let hasScoredThisRound = false;
+
+        let redScore = 0;
+        let blackScore = 0;
+
+        let activeZone = null;
+        let holdProgress = 0; 
+        const HOLD_DURATION = 35; 
+
+        let hitboxes = [];
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = freq; gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function playApplauseSound() {
+            let now = audioCtx.currentTime;
+            for (let i = 0; i < 25; i++) {
+                let triggerTime = now + (i * 0.08) + (Math.random() * 0.03);
+                let osc = audioCtx.createOscillator();
+                let gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(180 + (Math.random() * 80), triggerTime);
+                gain.gain.setValueAtTime(0.2, triggerTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, triggerTime + 0.06);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(triggerTime); osc.stop(triggerTime + 0.07);
+            }
+        }
+
+        window.onload = async () => {
+            try {
+                document.getElementById('status-text').innerText = "กำลังปรับจูนโมเดลสปีดความเร็วสูงและระบบเสียง...";
+                const model = poseDetection.SupportedModels.MoveNet;
+                detector = await poseDetection.createDetector(model, {
+                    runtime: 'tfjs', modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+                });
+                document.getElementById('status-text').innerText = "ระบบ AI และระบบคะแนนพร้อมใช้งานแล้ว!";
+                document.getElementById('start-btn').style.display = "block";
+            } catch (e) {
+                document.getElementById('status-text').innerText = "ข้อผิดพลาดระบบ: " + e;
+            }
+        };
+
+        async function setupCameraAndAI() {
+            video = document.getElementById('webcam');
+            vCanvas = document.getElementById('vernier-canvas');
+            vCtx = vCanvas.getContext('2d');
+            iCanvas = document.getElementById('interactive-canvas');
+            iCtx = iCanvas.getContext('2d');
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+                video.srcObject = stream;
+                await video.play();
+
+                iCanvas.width = 640;
+                iCanvas.height = 450;
+
+                document.getElementById('loading-screen').style.display = 'none';
+                document.getElementById('game-layout').style.display = 'block';
+                
+                hitboxes = [
+                    { id: 'A', x: 40, y: 140, w: 230, h: 150, color: 'rgba(239, 83, 80, 0.85)', label: 'ช้อยส์ของ ทีมลูกโป่งแดง' },
+                    { id: 'B', x: 370, y: 140, w: 230, h: 150, color: 'rgba(33, 33, 33, 0.85)', label: 'ช้อยส์ของ ทีมลูกโป่งดำ' }
+                ];
+
+                updateScoreLabels();
+                gameActive = true;
+                nextQuestion();
+                loopAI();
+            } catch(err) {
+                alert("กรุณาตรวจสอบการเชื่อมต่อกล้องเว็บแคมของคุณครู: " + err);
+            }
+        }
+
+        // ฟังก์ชันล้างค่าเพื่อเริ่มแมตช์ใหม่ทั้งหมด (ปุ่มส้ม)
+        function resetEntireGame() {
+            const confirmReset = confirm("คุณครูต้องการรีเซ็ตคะแนนและเริ่มเกมใหม่ทั้งหมดใช่ไหมครับ?");
+            if (confirmReset) {
+                redScore = 0;
+                blackScore = 0;
+                redPos = 15;
+                blackPos = 85;
+                document.getElementById('balloon-red').style.left = `15%`;
+                document.getElementById('balloon-black').style.left = `85%`;
+                updateScoreLabels();
+                nextQuestion();
+                playSound(300, 0.1); playSound(450, 0.15); // เล่นเสียงรีเซ็ตแกร๊งๆ
+            }
+        }
+
+        function updateScoreLabels() {
+            document.getElementById('tag-red').innerText = `🔴 ทีมสีแดง: ${redScore} คะแนน`;
+            document.getElementById('tag-black').innerText = `⚫ ทีมสีดำ: ${blackScore} คะแนน`;
+        }
+
+        function nextQuestion() {
+            hasScoredThisRound = false;
+            activeZone = null;
+            holdProgress = 0;
+            document.getElementById('feedback-bar').innerText = "⚖️ คำนวณเสร็จแล้ว ยกมือไปค้างไว้ที่กล่องช้อยส์เพื่อยิงลูกโป่ง!";
+            document.getElementById('feedback-bar').style.color = "var(--gold)";
+
+            const mainScale = Math.floor(Math.random() * 15) + 8; 
+            const vernierIndex = Math.floor(Math.random() * 20);
+            const vernierScale = (vernierIndex * 5) / 100;
+            
+            currentAnswer = parseFloat((mainScale + vernierScale).toFixed(2));
+
+            let wrongAnswer = parseFloat((currentAnswer + (Math.random() > 0.5 ? 0.10 : -0.15)).toFixed(2));
+            if(wrongAnswer === currentAnswer) wrongAnswer += 0.05;
+
+            if (Math.random() > 0.5) {
+                options.choiceA = currentAnswer;
+                options.choiceB = wrongAnswer;
+                options.correct = 'A';
+            } else {
+                options.choiceA = wrongAnswer;
+                options.choiceB = currentAnswer;
+                options.correct = 'B';
+            }
+
+            drawVernierScale(mainScale, vernierIndex);
+        }
+
+        function drawVernierScale(mainValue, vIndex) {
+            vCtx.clearRect(0, 0, vCanvas.width, vCanvas.height);
+            
+            const startX = 60;
+            const mmPx = 11;
+            const vScaleShift = (mainValue * mmPx) + (vIndex * 0.05 * mmPx);
+
+            vCtx.fillStyle = "#f9f9f9";
+            vCtx.fillRect(0, 40, vCanvas.width, 90);
+            
+            vCtx.strokeStyle = "#000";
+            vCtx.fillStyle = "#000";
+            vCtx.font = "bold 16px Arial";
+            vCtx.textAlign = "center";
+
+            for (let i = 0; i <= 50; i++) {
+                let x = startX + (i * mmPx);
+                vCtx.beginPath();
+                if (i % 10 === 0) {
+                    vCtx.moveTo(x, 40); vCtx.lineTo(x, 95); vCtx.lineWidth = 2.5;
+                    vCtx.fillText(i / 10, x, 115);
+                } else if (i % 5 === 0) {
+                    vCtx.moveTo(x, 40); vCtx.lineTo(x, 78); vCtx.lineWidth = 1.8;
+                } else {
+                    vCtx.moveTo(x, 40); vCtx.lineTo(x, 65); vCtx.lineWidth = 1;
+                }
+                vCtx.stroke();
+            }
+
+            const vStartX = startX + vScaleShift;
+            vCtx.fillStyle = "#cfd8dc";
+            vCtx.fillRect(vStartX - 30, 160, 270, 100);
+            vCtx.strokeStyle = "#455a64"; vCtx.lineWidth = 3;
+            vCtx.strokeRect(vStartX - 30, 160, 270, 100);
+
+            vCtx.strokeStyle = "#d32f2f"; vCtx.lineWidth = 3;
+            vCtx.beginPath(); vCtx.moveTo(vStartX, 160); vCtx.lineTo(vStartX, 205); vCtx.stroke();
+            vCtx.fillStyle = "#d32f2f"; vCtx.font = "bold 18px Arial";
+            vCtx.fillText("0", vStartX, 225);
+
+            const vGap = 0.95 * mmPx;
+            vCtx.strokeStyle = "#000"; vCtx.fillStyle = "#000"; vCtx.font = "bold 13px Arial";
+            
+            for (let j = 1; j <= 20; j++) {
+                let vx = vStartX + (j * vGap);
+                vCtx.beginPath();
+                vCtx.moveTo(vx, 160);
+                if (j % 2 === 0) {
+                    vCtx.lineTo(vx, 205); vCtx.lineWidth = 2;
+                    vCtx.fillText((j / 2) / 10, vx, 223);
+                } else {
+                    vCtx.lineTo(vx, 188); vCtx.lineWidth = 1;
+                }
+                vCtx.stroke();
+            }
+
+            vCtx.strokeStyle = "#e91e63"; vCtx.lineWidth = 2.5;
+            vCtx.setLineDash([6, 6]);
+            vCtx.beginPath(); vCtx.moveTo(vStartX, 40); vCtx.lineTo(vStartX, 160); vCtx.stroke();
+
+            const perfectMatchX = vStartX + (vIndex * vGap);
+            vCtx.strokeStyle = "#00c853";
+            vCtx.beginPath(); vCtx.moveTo(perfectMatchX, 40); vCtx.lineTo(perfectMatchX, 160); vCtx.stroke();
+            vCtx.setLineDash([]);
+
+            vCtx.fillStyle = "#111";
+            vCtx.font = "bold 16px Arial";
+            vCtx.textAlign = "left";
+            vCtx.fillText("🔴 เส้นประสีชมพู (ซ้าย) = บอกตำแหน่งหลักมิลลิเมตร (ดูที่เลข 0)", 20, 310);
+            vCtx.fillText("🟢 เส้นประสีเขียว (ขวา) = บอกตำแหน่งทศนิยมที่ขีดทับกันตรงพอดี", 20, 345);
+        }
+
+        async function loopAI() {
+            if(!gameActive) return;
+
+            iCtx.drawImage(video, 0, 0, iCanvas.width, iCanvas.height);
+
+            let currentFrameOverlap = null;
+            const poses = await detector.estimatePoses(video);
+            
+            if (poses.length > 0) {
+                const keypoints = poses[0].keypoints;
+                const leftWrist = keypoints.find(k => k.name === 'left_wrist');
+                const rightWrist = keypoints.find(k => k.name === 'right_wrist');
+
+                [leftWrist, rightWrist].forEach(kp => {
+                    if (kp && kp.score > 0.4) {
+                        iCtx.beginPath(); iCtx.arc(kp.x, kp.y, 15, 0, 2 * Math.PI);
+                        iCtx.fillStyle = "#ffeb3b"; iCtx.fill();
+                        iCtx.strokeStyle = "#000"; iCtx.lineWidth = 2; iCtx.stroke();
+
+                        hitboxes.forEach(box => {
+                            if (kp.x > box.x && kp.x < box.x + box.w &&
+                                kp.y > box.y && kp.y < box.y + box.h) {
+                                currentFrameOverlap = box.id;
+                            }
+                        });
+                    }
+                });
+            }
+
+            if (currentFrameOverlap && !hasScoredThisRound) {
+                if (activeZone === currentFrameOverlap) {
+                    holdProgress++;
+                    if (holdProgress % 5 === 0) playSound(440 + (holdProgress * 5), 0.05);
+                } else {
+                    activeZone = currentFrameOverlap;
+                    holdProgress = 1;
+                }
+
+                if (holdProgress >= HOLD_DURATION) {
+                    processAnswer(activeZone);
+                    holdProgress = 0;
+                    activeZone = null;
+                }
+            } else {
+                holdProgress = 0;
+                activeZone = null;
+            }
+
+            hitboxes.forEach(box => {
+                iCtx.fillStyle = box.color;
+                iCtx.fillRect(box.x, box.y, box.w, box.h);
+                iCtx.strokeStyle = "#fff"; iCtx.lineWidth = 3;
+                iCtx.strokeRect(box.x, box.y, box.w, box.h);
+
+                if (activeZone === box.id) {
+                    let progressWidth = (holdProgress / HOLD_DURATION) * box.w;
+                    iCtx.fillStyle = "#00e676";
+                    iCtx.fillRect(box.x, box.y + box.h - 15, progressWidth, 15);
+                }
+
+                iCtx.fillStyle = "#fff";
+                iCtx.font = "bold 16px Arial";
+                iCtx.textAlign = "center";
+                iCtx.fillText(box.label, box.x + box.w / 2, box.y + 40);
+                
+                let valText = box.id === 'A' ? options.choiceA : options.choiceB;
+                iCtx.font = "bold 28px Arial";
+                iCtx.fillStyle = "var(--gold)";
+                iCtx.fillText(valText + " mm", box.x + box.w / 2, box.y + 95);
+            });
+
+            requestAnimationFrame(loopAI);
+        }
+
+        function processAnswer(selectedId) {
+            hasScoredThisRound = true;
+
+            if (selectedId === options.correct) {
+                playSound(600, 0.15); playSound(800, 0.25);
+
+                if (selectedId === 'A') {
+                    redPos += 15;
+                    document.getElementById('balloon-red').style.left = `${redPos}%`;
+                    document.getElementById('feedback-bar').innerText = `🔴 ทีมลูกโป่งแดง ล็อกคำตอบถูกต้อง! (เฉลยคือ ${currentAnswer} mm)`;
+                    document.getElementById('feedback-bar').style.color = "var(--red-balloon)";
+                } else {
+                    blackPos -= 15;
+                    document.getElementById('balloon-black').style.left = `${blackPos}%`;
+                    document.getElementById('feedback-bar').innerText = `⚫ ทีมลูกโป่งดำ ล็อกคำตอบถูกต้อง! (เฉลยคือ ${currentAnswer} mm)`;
+                    document.getElementById('feedback-bar').style.color = "#eceff1";
+                }
+
+                if (redPos >= 85) {
+                    redScore += 1;
+                    updateScoreLabels();
+                    setTimeout(() => endGame("🎉 ทีมลูกโป่งแดง ชนะศึกรอบนี้! 🔴\nลูกโป่งลอยพุ่งแทงเข็มหมุดฝั่งตรงข้ามแตกกระจาย!"), 500);
+                } else if (blackPos <= 15) {
+                    blackScore += 1;
+                    updateScoreLabels();
+                    setTimeout(() => endGame("🎉 ทีมลูกโป่งดำ ชนะศึกรอบนี้! ⚫\nลูกโป่งลอยพุ่งแทงเข็มหมุดฝั่งตรงข้ามแตกกระจาย!"), 500);
+                } else {
+                    setTimeout(nextQuestion, 2800); 
+                }
+
+            } else {
+                playSound(150, 0.4); 
+                document.getElementById('feedback-bar').innerText = `❌ คำตอบยังไม่ถูก! โอกาสเปิดให้ฝั่งตรงข้ามยกมือแก้เกมพลิกล็อกได้`;
+                document.getElementById('feedback-bar').style.color = "#ff5722";
+                
+                setTimeout(() => { hasScoredThisRound = false; }, 2000); 
+            }
+        }
+
+        function endGame(winnerMessage) {
+            playApplauseSound();
+            
+            const finalAlertText = `${winnerMessage}\n\n🏆 สรุปคะแนนรวมล่าสุด:\n🔴 ทีมสีแดง: ${redScore} คะแนน\n⚫ ทีมสีดำ: ${blackScore} คะแนน`;
+            alert(finalAlertText);
+            
+            redPos = 15; blackPos = 85;
+            document.getElementById('balloon-red').style.left = `15%`;
+            document.getElementById('balloon-black').style.left = `85%`;
+            nextQuestion();
+        }
+    </script>
+</body>
+</html>
